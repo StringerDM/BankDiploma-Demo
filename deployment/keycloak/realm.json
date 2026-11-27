@@ -1,0 +1,43 @@
+{
+  "realm": "bank", "displayName": "Учебный банк", "enabled": true,
+  "loginTheme": "bankdiploma", "internationalizationEnabled": true,
+  "supportedLocales": ["ru"], "defaultLocale": "ru",
+  "sslRequired": "none", "registrationAllowed": false, "resetPasswordAllowed": false,
+  "rememberMe": false, "loginWithEmailAllowed": false, "duplicateEmailsAllowed": false,
+  "accessTokenLifespan": 60, "ssoSessionIdleTimeout": 1800, "ssoSessionMaxLifespan": 3600,
+  "revokeRefreshToken": true, "refreshTokenMaxReuse": 0,
+  "eventsEnabled": true, "eventsExpiration": 86400,
+  "adminEventsEnabled": true, "adminEventsDetailsEnabled": false,
+  "otpPolicyType": "totp", "otpPolicyAlgorithm": "HmacSHA1", "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30, "otpPolicyLookAheadWindow": 1,
+  "roles": {"realm": [{"name": "CLIENT"}, {"name": "ADMIN"}]},
+  "clients": [{
+    "clientId": "bank-web", "name": "Личный кабинет учебного банка", "enabled": true,
+    "protocol": "openid-connect", "publicClient": true, "standardFlowEnabled": true,
+    "implicitFlowEnabled": false, "directAccessGrantsEnabled": false, "serviceAccountsEnabled": false,
+    "fullScopeAllowed": true, "rootUrl": "https://localhost:18448", "baseUrl": "/",
+    "redirectUris": ["https://localhost:18448/"], "webOrigins": ["https://localhost:18448"],
+    "defaultClientScopes": ["basic", "profile", "email", "roles"], "optionalClientScopes": [],
+    "attributes": {"pkce.code.challenge.method": "S256", "access.token.lifespan": "60", "post.logout.redirect.uris": "https://localhost:18448/"},
+    "protocolMappers": [{
+      "name": "banking-core-audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+      "config": {"included.custom.audience": "banking-core", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true"}
+    }, {
+      "name": "notifications-audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+      "config": {"included.custom.audience": "notifications", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true"}
+    }]
+  }],
+  "authenticationFlows": [
+    {"alias": "bank-browser", "providerId": "basic-flow", "topLevel": true, "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "auth-cookie", "requirement": "ALTERNATIVE", "priority": 10, "authenticatorFlow": false},
+        {"flowAlias": "bank-forms", "requirement": "ALTERNATIVE", "priority": 20, "authenticatorFlow": true}
+      ]},
+    {"alias": "bank-forms", "providerId": "basic-flow", "topLevel": false, "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "auth-username-password-form", "requirement": "REQUIRED", "priority": 10, "authenticatorFlow": false},
+        {"authenticator": "auth-otp-form", "requirement": "REQUIRED", "priority": 20, "authenticatorFlow": false}
+      ]}
+  ],
+  "browserFlow": "bank-browser"
+}

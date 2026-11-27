@@ -1,0 +1,37 @@
+# Temporary LMS exports, document renders and local inspection files
+/tmp/
+
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local secrets and browser authentication state
+.env
+.env.*
+!.env.example
+!.env.sample
+.auth/
+playwright/.auth/
+/output/playwright/
+/.playwright-cli/
+
+# Office lock files and operating system metadata
+~$*
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Application builds and local tool caches
+.gradle/
+.kotlin/
+**/build/
+/deployment/.local/
+*.pem
+*.key
+*.p12
+node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/

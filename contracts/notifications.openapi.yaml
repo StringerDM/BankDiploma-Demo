@@ -1,0 +1,154 @@
+openapi: 3.0.3
+info:
+  title: BankDiploma notifications
+  version: 0.1.0
+  description: |
+    Educational prototype. Public API requires CLIENT and rejects ADMIN even
+    with CLIENT. RS256 JWT: issuer, audience notifications, sub, iat, exp;
+    lifetime at most 60 seconds, clock skew 5 seconds. Owner is verified sub.
+    Internal delivery is not published by nginx; it uses a distinct secret.
+    Acknowledgement follows local commit. Replay preserves IDs and read state.
+servers:
+  - url: https://localhost:18448
+    description: Local public proxy; external deployment still requires HTTPS.
+security:
+  - ClientJwt: []
+paths:
+  /api/notifications:
+    get:
+      operationId: listNotifications
+      parameters:
+        - in: query
+          name: limit
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - in: query
+          name: cursor
+          description: Opaque receivedAt/id cursor; ordering is receipt time, not commit time.
+          schema: {type: string, maxLength: 200}
+      responses:
+        '200':
+          description: Owned notifications, latest received first; no client filter accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, nextCursor]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Notification'}}
+                  nextCursor: {type: string, nullable: true}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+  /api/notifications/{id}/read:
+    post:
+      operationId: markNotificationRead
+      description: Idempotent; preserves the first readAt. No request fields are used.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Owned notification after update.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Notification'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404':
+          description: NOTIFICATION_NOT_FOUND, including a foreign notification ID.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApiError'}
+        '500': {$ref: '#/components/responses/Error'}
+  /internal/events:
+    servers:
+      - url: http://notifications:8082
+        description: Private compose network; unavailable through the public proxy.
+    post:
+      operationId: acceptCommittedTransfer
+      security:
+        - DeliveryCredential: []
+      description: |
+        At-least-once TransferCommitted v1. Recipients are the identity subjects
+        of account owners. An own-account transfer has one recipient. A repeated
+        eventId must have the same contents (recipient order is immaterial).
+        Conflicting or unsupported messages stay pending in the sender and are
+        retried with bounded backoff; no money operation is repeated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TransferCommitted'}
+      responses:
+        '200':
+          description: Inbox and every recipient notification committed; same ACK on replay.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [eventId, status]
+                properties:
+                  eventId: {type: string, format: uuid}
+                  status: {type: string, enum: [ACCEPTED]}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    ClientJwt: {type: http, scheme: bearer, bearerFormat: JWT}
+    DeliveryCredential: {type: http, scheme: bearer, description: Distinct private shared secret; not a user JWT.}
+  responses:
+    Error:
+      description: Safe code and attempt ID. No tokens, raw payload or SQL details.
+      headers:
+        X-Attempt-Id: {schema: {type: string, format: uuid}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+  schemas:
+    TransferCommitted:
+      type: object
+      additionalProperties: false
+      required: [eventId, transferId, sourceAccountId, destinationAccountId, amountMinor, currency, eventType, eventVersion, recordedAt, recipients]
+      properties:
+        eventId: {type: string, format: uuid}
+        transferId: {type: string, format: uuid}
+        sourceAccountId: {type: string, format: uuid}
+        destinationAccountId: {type: string, format: uuid, description: Must differ from sourceAccountId.}
+        amountMinor: {type: integer, format: int64, minimum: 1, maximum: 9000000000000000}
+        currency: {type: string, enum: [RUB]}
+        eventType: {type: string, enum: [TransferCommitted]}
+        eventVersion: {type: integer, enum: [1]}
+        recordedAt: {type: string, format: date-time, description: Transfer record time inside its transaction, not physical commit time.}
+        recipients:
+          type: array
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          items: {type: string, minLength: 1, maxLength: 255, description: Nonblank identity subject, never supplied by the browser.}
+    Notification:
+      type: object
+      additionalProperties: false
+      required: [id, transferId, amountMinor, currency, recordedAt, receivedAt, readAt]
+      properties:
+        id: {type: string, format: uuid}
+        transferId: {type: string, format: uuid}
+        amountMinor: {type: integer, format: int64, minimum: 1, maximum: 9000000000000000}
+        currency: {type: string, enum: [RUB]}
+        recordedAt: {type: string, format: date-time}
+        receivedAt: {type: string, format: date-time, description: Local notification record time.}
+        readAt: {type: string, format: date-time, nullable: true}
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, attemptId]
+      properties:
+        code: {type: string}
+        attemptId: {type: string, format: uuid}

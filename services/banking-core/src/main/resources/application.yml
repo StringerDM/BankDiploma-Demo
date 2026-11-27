@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: banking-core
+  datasource:
+    url: ${BANK_DB_URL:jdbc:postgresql://localhost:5433/bank}
+    username: ${BANK_DB_USER:bank}
+    password: ${BANK_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 12
+      connection-timeout: 5000
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      accept-float-as-int: false
+      fail-on-null-for-primitives: true
+    mapper:
+      allow-coercion-of-scalars: false
+  sql:
+    init:
+      mode: never
+server:
+  address: ${BANK_BIND_ADDRESS:127.0.0.1}
+  port: ${BANK_PORT:8081}
+  error:
+    include-message: never
+    include-stacktrace: never
+bank:
+  admin:
+    enabled: ${BANK_ADMIN_ENABLED:false}
+    identity-url: ${BANK_ADMIN_IDENTITY_URL:http://localhost:8080}
+    realm: bank
+    client-id: bank-admin-service
+    client-secret: ${BANK_ADMIN_CLIENT_SECRET:}
+  outbox:
+    enabled: ${BANK_OUTBOX_ENABLED:false}
+    schedule: ${BANK_OUTBOX_SCHEDULE:true}
+    url: ${BANK_OUTBOX_URL:http://localhost:8082/internal/events}
+    token: ${BANK_OUTBOX_TOKEN:}
+  security:
+    issuer: ${BANK_JWT_ISSUER:http://localhost:8080/realms/bank}
+    jwk-set-uri: ${BANK_JWK_SET_URI:http://localhost:8080/realms/bank/protocol/openid-connect/certs}
+    audience: ${BANK_JWT_AUDIENCE:banking-core}

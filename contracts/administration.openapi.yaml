@@ -1,0 +1,191 @@
+openapi: 3.0.3
+info:
+  title: BankDiploma access administration
+  version: 0.1.0
+  description: |
+    ADMIN required; CLIENT, mixed ADMIN+CLIENT and unauthenticated callers denied.
+    Verified JWT uses banking-core audience, RS256, configured issuer and maximum
+    60-second lifetime with 5-second skew. X-Attempt-Id identifies each HTTP attempt.
+    Account blocking affects money operations, not login or sessions. Client blocking
+    first denies local client access, then disables Keycloak user, logs out sessions
+    and confirms both states. Unblocking grants local access only after confirmation.
+    A pending command is durable and returns 202, never full success. Manual retry
+    reapplies the SAME desired state. One pending command per target prevents an
+    opposite command. No account ownership, identity subject or ledger edit exists.
+    Already issued JWTs are not instantly revoked at the independent notification API;
+    after confirmed identity blocking they expire within the existing 65-second window.
+    Accepted in-flight money operations are not cancelled by blocking the client.
+servers:
+  - url: https://localhost:18448
+    description: Trusted local HTTPS demonstration; no public Internet deployment.
+security:
+  - bearerAuth: []
+paths:
+  /api/admin/clients:
+    get:
+      operationId: searchClientsWithAccounts
+      parameters:
+        - {in: query, name: query, schema: {type: string, maxLength: 100}, description: Case-insensitive substring of display name.}
+        - {$ref: '#/components/parameters/Limit20'}
+        - {in: query, name: cursor, schema: {type: string, format: uuid}, description: Last client UUID from preceding page.}
+      responses:
+        '200': {description: Clients and account references/statuses without balances., content: {application/json: {schema: {$ref: '#/components/schemas/ClientPage'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /api/admin/clients/{id}/access:
+    post:
+      operationId: changeClientAccess
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody: {$ref: '#/components/requestBodies/Change'}
+      responses:
+        '200': {$ref: '#/components/responses/Complete'}
+        '202': {$ref: '#/components/responses/Pending'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/admin/accounts/{id}/access:
+    post:
+      operationId: changeAccountAccess
+      description: Status and successful audit transition commit in one database transaction.
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody: {$ref: '#/components/requestBodies/Change'}
+      responses:
+        '200': {$ref: '#/components/responses/Complete'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/admin/command-results/{key}:
+    get:
+      operationId: findOwnCommandByKey
+      description: Lookup scoped to verified administrator subject, 404 for another subject or missing key. Read-only; may return a PENDING body with HTTP 200.
+      parameters: [{in: path, name: key, required: true, schema: {type: string, format: uuid}}]
+      responses:
+        '200': {description: Saved command receipt., content: {application/json: {schema: {$ref: '#/components/schemas/Command'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /api/admin/commands:
+    get:
+      operationId: listAdministrativeCommands
+      parameters: [{$ref: '#/components/parameters/Limit20'}, {$ref: '#/components/parameters/Cursor'}]
+      responses:
+        '200': {description: All administrators' commands ordered by creation time and UUID descending., content: {application/json: {schema: {$ref: '#/components/schemas/CommandPage'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /api/admin/commands/{id}:
+    get:
+      operationId: getAdministrativeCommand
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Current command receipt., content: {application/json: {schema: {$ref: '#/components/schemas/Command'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /api/admin/commands/{id}/retry:
+    post:
+      operationId: resumeAdministrativeCommand
+      description: Any administrator may resume a persisted command; initiator of every attempt is audited. Active lease returns PENDING; no automatic UI replay.
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/Complete'}
+        '202': {$ref: '#/components/responses/Pending'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/admin/audit:
+    get:
+      operationId: listCoreAuditAndAdministrativeTransitions
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200': {description: Money/access failures and command transitions ordered by time and UUID descending., content: {application/json: {schema: {$ref: '#/components/schemas/AuditPage'}}}}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Id: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+    Limit20: {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+    Cursor: {in: query, name: cursor, schema: {type: string, maxLength: 200}, description: Opaque preceding page cursor; unchanged filters required.}
+  requestBodies:
+    Change:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [commandKey, status]
+            properties:
+              commandKey: {type: string, format: uuid, description: Unique per administrator; immutable target/kind/status for every replay.}
+              status: {$ref: '#/components/schemas/AccessStatus'}
+  responses:
+    Complete: {description: Saved COMPLETE receipt; replay returns the old command result even if a later command changed current target state., content: {application/json: {schema: {$ref: '#/components/schemas/Command'}}}}
+    Pending: {description: PENDING receipt; no confirmed complete block/unblock. Reload commands and explicitly retry the same persisted command., content: {application/json: {schema: {$ref: '#/components/schemas/Command'}}}}
+    Conflict: {description: ADMIN_KEY_CONFLICT or ADMIN_COMMAND_PENDING. No new target change., content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+    Error:
+      description: Safe ApiError; 400 INVALID_REQUEST/INVALID_ADMIN_QUERY, 401 UNAUTHENTICATED, 403 ACCESS_DENIED, 404 ADMIN_TARGET_NOT_FOUND/ADMIN_COMMAND_NOT_FOUND, 500 PROCESSING_FAILED. Check saved outcome after an uncertain POST; do not invent a new key.
+      content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}
+  schemas:
+    AccessStatus: {type: string, enum: [ACTIVE, BLOCKED]}
+    Account:
+      type: object
+      required: [id, reference, status]
+      properties:
+        id: {type: string, format: uuid}
+        reference: {type: string}
+        status: {$ref: '#/components/schemas/AccessStatus'}
+    Client:
+      type: object
+      required: [id, name, status, accounts]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        status: {$ref: '#/components/schemas/AccessStatus'}
+        accounts: {type: array, items: {$ref: '#/components/schemas/Account'}}
+    Command:
+      type: object
+      required: [id, commandKey, targetKind, targetId, targetLabel, desiredStatus, status, attempts, lastError, createdAt, completedAt]
+      properties:
+        id: {type: string, format: uuid}
+        commandKey: {type: string, format: uuid}
+        targetKind: {type: string, enum: [CLIENT, ACCOUNT]}
+        targetId: {type: string, format: uuid}
+        targetLabel: {type: string, nullable: true, description: Current safe designation resolved by persisted target UUID independently of client pagination.}
+        desiredStatus: {$ref: '#/components/schemas/AccessStatus'}
+        status: {type: string, enum: [PENDING, COMPLETE]}
+        attempts: {type: integer, minimum: 0}
+        lastError: {type: string, nullable: true}
+        createdAt: {type: string, format: date-time}
+        completedAt: {type: string, format: date-time, nullable: true}
+    Audit:
+      type: object
+      required: [id, attemptId, actor, action, targetId, targetKind, targetLabel, desiredStatus, commandId, code, recordedAt]
+      properties:
+        id: {type: string, format: uuid}
+        attemptId: {type: string, format: uuid}
+        actor: {type: string, nullable: true}
+        action: {type: string}
+        targetId: {type: string, format: uuid, nullable: true}
+        targetKind: {type: string, enum: [CLIENT, ACCOUNT, null], nullable: true}
+        targetLabel: {type: string, nullable: true}
+        desiredStatus: {type: string, enum: [ACTIVE, BLOCKED, null], nullable: true, description: Requested state from linked command; no previous state is inferred.}
+        commandId: {type: string, format: uuid, nullable: true}
+        code: {type: string}
+        recordedAt: {type: string, format: date-time}
+    ApiError:
+      type: object
+      required: [code, attemptId]
+      properties:
+        code: {type: string}
+        attemptId: {type: string, format: uuid}
+        clientKey: {type: string, format: uuid, nullable: true}
+        reason: {type: string, nullable: true}
+    ClientPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Client'}}
+        nextCursor: {type: string, format: uuid, nullable: true}
+    CommandPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Command'}}
+        nextCursor: {type: string, nullable: true}
+    AuditPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Audit'}}
+        nextCursor: {type: string, nullable: true}

@@ -1,0 +1,19 @@
+# Apply after compose.yaml. Only the TLS proxy publishes application ports.
+services:
+  keycloak:
+    command: ["start", "--import-realm"]
+    environment:
+      KC_HOSTNAME: https://localhost:18443
+      KC_HTTP_ENABLED: 'true'
+      KC_PROXY_HEADERS: xforwarded
+  banking-core:
+    environment:
+      BANK_JWT_ISSUER: https://localhost:18443/realms/bank
+  notifications:
+    environment:
+      BANK_JWT_ISSUER: https://localhost:18443/realms/bank
+  web:
+    ports: ["127.0.0.1:18448:443", "127.0.0.1:18443:8443"]
+    volumes:
+      - ./nginx.https.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./.local/tls:/etc/nginx/tls:ro

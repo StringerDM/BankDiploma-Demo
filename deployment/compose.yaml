@@ -1,0 +1,115 @@
+name: bankdiploma-demo
+services:
+  postgres:
+    image: postgres:17.9-alpine
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "work_mem=1MB", "-c", "maintenance_work_mem=16MB", "-c", "autovacuum_work_mem=16MB", "-c", "max_connections=40"]
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.5
+    environment:
+      POSTGRES_DB: bank
+      POSTGRES_USER: bank
+      POSTGRES_PASSWORD: ${BANK_DB_PASSWORD:?Run deployment/prepare.mjs}
+    volumes:
+      - bank_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bank -d bank"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  identity-db:
+    image: postgres:17.9-alpine
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "work_mem=1MB", "-c", "maintenance_work_mem=16MB", "-c", "autovacuum_work_mem=16MB", "-c", "max_connections=40"]
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.5
+    environment:
+      POSTGRES_DB: identity
+      POSTGRES_USER: identity
+      POSTGRES_PASSWORD: ${IDENTITY_DB_PASSWORD:?Run deployment/prepare.mjs}
+    volumes: ["identity_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U identity -d identity"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.7.4
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      JAVA_OPTS_KC_HEAP: -Xms64m -Xmx256m
+      KC_DB_URL: jdbc:postgresql://identity-db:5432/identity
+      KC_DB_USERNAME: identity
+      KC_DB_PASSWORD: ${IDENTITY_DB_PASSWORD}
+      KC_HOSTNAME: http://localhost:8080
+      KC_BOOTSTRAP_ADMIN_USERNAME: bank-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?Run deployment/prepare.mjs}
+    volumes:
+      - ./.local/bank-realm.json:/opt/keycloak/data/import/bank-realm.json:ro
+      - ./keycloak/themes/bankdiploma:/opt/keycloak/themes/bankdiploma:ro
+    depends_on:
+      identity-db: {condition: service_healthy}
+  banking-core:
+    build: {context: .., dockerfile: services/banking-core/Dockerfile}
+    mem_limit: 384m
+    memswap_limit: 384m
+    cpus: 1.0
+    environment:
+      BANK_DB_URL: jdbc:postgresql://postgres:5432/bank
+      BANK_DB_PASSWORD: ${BANK_DB_PASSWORD}
+      BANK_BIND_ADDRESS: 0.0.0.0
+      BANK_JWT_ISSUER: http://localhost:8080/realms/bank
+      BANK_JWK_SET_URI: http://keycloak:8080/realms/bank/protocol/openid-connect/certs
+      BANK_JWT_AUDIENCE: banking-core
+      BANK_ADMIN_ENABLED: 'true'
+      BANK_ADMIN_IDENTITY_URL: http://keycloak:8080
+      BANK_ADMIN_CLIENT_SECRET: ${BANK_ADMIN_CLIENT_SECRET:?Run deployment/prepare.mjs}
+      BANK_OUTBOX_ENABLED: 'true'
+      BANK_OUTBOX_URL: http://notifications:8082/internal/events
+      BANK_OUTBOX_TOKEN: ${BANK_OUTBOX_TOKEN:?Run deployment/prepare.mjs}
+    depends_on:
+      postgres: {condition: service_healthy}
+  notifications-db:
+    image: postgres:17.9-alpine
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "work_mem=1MB", "-c", "maintenance_work_mem=16MB", "-c", "autovacuum_work_mem=16MB", "-c", "max_connections=40"]
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.5
+    environment:
+      POSTGRES_DB: notifications
+      POSTGRES_USER: notifications
+      POSTGRES_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:?Run deployment/prepare.mjs}
+    volumes: ["notifications_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notifications -d notifications"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  notifications:
+    build: {context: .., dockerfile: services/notifications/Dockerfile}
+    mem_limit: 384m
+    memswap_limit: 384m
+    cpus: 1.0
+    environment:
+      NOTIFICATIONS_DB_URL: jdbc:postgresql://notifications-db:5432/notifications
+      NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD}
+      NOTIFICATIONS_BIND_ADDRESS: 0.0.0.0
+      BANK_OUTBOX_TOKEN: ${BANK_OUTBOX_TOKEN}
+      BANK_JWT_ISSUER: http://localhost:8080/realms/bank
+      BANK_JWK_SET_URI: http://keycloak:8080/realms/bank/protocol/openid-connect/certs
+    depends_on:
+      notifications-db: {condition: service_healthy}
+  web:
+    build: {context: .., dockerfile: web/Dockerfile}
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.25
+    depends_on: [banking-core, notifications]
+volumes:
+  bank_data:
+  identity_data:
+  notifications_data:
