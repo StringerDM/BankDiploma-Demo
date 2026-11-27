@@ -1,0 +1,37 @@
+# Apply after compose.yaml on a separate Linux VM.
+name: bankdiploma-demo-cloud
+x-restart: &restart {restart: unless-stopped}
+services:
+  postgres:
+    <<: *restart
+  identity-db:
+    <<: *restart
+  notifications-db:
+    <<: *restart
+  keycloak:
+    <<: *restart
+    command: ["start", "--import-realm"]
+    environment:
+      KC_HOSTNAME: https://${BANK_PUBLIC_IPV4:?Run deployment/cloud-up.sh with the public IPv4}
+      KC_HTTP_ENABLED: 'true'
+      KC_PROXY_HEADERS: xforwarded
+  banking-core:
+    <<: *restart
+    environment:
+      BANK_JWT_ISSUER: https://${BANK_PUBLIC_IPV4}/realms/bank
+      BANK_ADMIN_ENABLED: 'false'
+  notifications:
+    <<: *restart
+    environment:
+      BANK_JWT_ISSUER: https://${BANK_PUBLIC_IPV4}/realms/bank
+  web:
+    <<: *restart
+    ports: ["80:80", "443:443"]
+    environment:
+      BANK_PUBLIC_IPV4: ${BANK_PUBLIC_IPV4}
+      NGINX_ENVSUBST_FILTER: '^BANK_PUBLIC_IPV4$'
+    volumes:
+      - ./nginx.cloud.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - /var/www/bankdiploma-acme:/var/www/bankdiploma-acme:ro
+      - /etc/letsencrypt/live/bankdiploma-demo:/etc/nginx/certs/live/bankdiploma-demo:ro
+      - /etc/letsencrypt/archive/bankdiploma-demo:/etc/nginx/certs/archive/bankdiploma-demo:ro

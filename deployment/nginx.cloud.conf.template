@@ -1,0 +1,65 @@
+resolver 127.0.0.11 valid=2s ipv6=off;
+resolver_timeout 2s;
+upstream bank_core { zone bank_core 64k; server banking-core:8081 resolve; }
+upstream bank_notifications { zone bank_notifications 64k; server notifications:8082 resolve; }
+upstream bank_identity { zone bank_identity 64k; server keycloak:8080 resolve; }
+
+ssl_certificate /etc/nginx/certs/live/bankdiploma-demo/fullchain.pem;
+ssl_certificate_key /etc/nginx/certs/live/bankdiploma-demo/privkey.pem;
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_session_cache shared:TLS:1m;
+ssl_session_timeout 10m;
+access_log off;
+server_tokens off;
+
+server {
+    listen 80;
+    server_name ${BANK_PUBLIC_IPV4};
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/bankdiploma-acme;
+        try_files $uri =404;
+    }
+    location / { return 308 https://${BANK_PUBLIC_IPV4}$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    server_name ${BANK_PUBLIC_IPV4};
+    root /usr/share/nginx/html;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+
+    location ~ ^/(?:admin|internal|realms/master|api/admin|study-code-ready)(?:/|$) { return 404; }
+    location /realms/ { return 404; }
+    location ~ ^/(realms/bank/|resources/) {
+        proxy_pass http://bank_identity;
+        proxy_set_header Host ${BANK_PUBLIC_IPV4};
+        proxy_set_header X-Forwarded-Host ${BANK_PUBLIC_IPV4};
+        proxy_set_header X-Forwarded-Port 443;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_set_header Forwarded "";
+        proxy_read_timeout 15s;
+    }
+    location ~ ^/api/notifications(?:/|$) {
+        proxy_pass http://bank_notifications;
+        proxy_set_header Host ${BANK_PUBLIC_IPV4};
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 15s;
+    }
+    location /api/ {
+        proxy_pass http://bank_core;
+        proxy_set_header Host ${BANK_PUBLIC_IPV4};
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 15s;
+    }
+    location / {
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy no-referrer always;
+        add_header X-Frame-Options DENY always;
+        add_header Cache-Control "no-store" always;
+        add_header Content-Security-Policy "default-src 'self'; connect-src 'self'; frame-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" always;
+        try_files $uri $uri/ /index.html;
+    }
+}

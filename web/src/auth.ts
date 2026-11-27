@@ -1,11 +1,15 @@
 import Keycloak from 'keycloak-js';
 import { AUTH_TIMEOUT_MS, withAbort } from './deadline.ts';
 
-const identityPort = import.meta.env.VITE_IDENTITY_PORT ?? '18443';
-if (!/^\d{1,5}$/.test(identityPort) || Number(identityPort) < 1 || Number(identityPort) > 65535) {
-  throw new Error('Invalid local identity port');
+function identityOrigin() {
+  if (location.hostname !== 'localhost') return location.origin;
+  const port = import.meta.env.VITE_IDENTITY_PORT ?? '18443';
+  if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+    throw new Error('Invalid local identity port');
+  }
+  return `${location.protocol}//localhost:${port}`;
 }
-export const identityUrl = `${location.protocol}//localhost:${identityPort}`;
+export const identityUrl = identityOrigin();
 const keycloak = new Keycloak({url: identityUrl, realm: 'bank', clientId: 'bank-web'});
 export interface Identity { subject: string; name: string; client: boolean; admin: boolean }
 export interface SessionStamp { generation: number; signal: AbortSignal }
