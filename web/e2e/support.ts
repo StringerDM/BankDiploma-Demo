@@ -40,7 +40,7 @@ export async function loginAs(page:Page, username='qa-alice', badOtp=false, rest
   if(badOtp){
     await page.locator('#totp, #otp').fill('not-a-valid-code');
     await page.locator('#saveTOTPBtn, #kc-login').click();
-    await expect(page.getByText('Invalid authenticator code.',{exact:true})).toBeVisible();
+    await expect(page.locator('#totp, #otp')).toHaveAttribute('aria-invalid', 'true');
     expect(new URL(page.url()).port).toBe(new URL(identityURL).port);
   }
   if(await page.locator('#userLabel').isVisible()) await page.locator('#userLabel').fill('Local automated tests');
