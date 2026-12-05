@@ -15,6 +15,9 @@ services:
       KC_HOSTNAME: https://${BANK_PUBLIC_IPV4:?Run deployment/cloud-up.sh with the public IPv4}
       KC_HTTP_ENABLED: 'true'
       KC_PROXY_HEADERS: xforwarded
+      BANK_DEMO_CODE_MODE: reviewer
+    volumes:
+      - ./.local/bank-demo-code.jar:/opt/keycloak/providers/bank-demo-code.jar:ro
   banking-core:
     <<: *restart
     environment:

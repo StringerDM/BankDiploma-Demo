@@ -7,6 +7,10 @@ if [[ $# != 1 ]]; then
 fi
 
 public_ip=$1
+if [[ ! -s deployment/.local/bank-demo-code.jar ]]; then
+    echo "Build the Keycloak demo code provider first. See deployment/keycloak/demo-code/README.md." >&2
+    exit 1
+fi
 node_image=node:24.16.0-alpine
 docker run --rm --user "$(id -u):$(id -g)" --env "BANK_PUBLIC_IPV4=$public_ip" \
     --mount "type=bind,source=$PWD/deployment,target=/deployment" \

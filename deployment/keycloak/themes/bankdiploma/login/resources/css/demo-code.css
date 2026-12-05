@@ -1,0 +1,11 @@
+#bank-demo-code-dialog {
+  width: min(94vw, 26rem);
+  border: 1px solid #aebfb7;
+  border-radius: 12px;
+  padding: 1.5rem;
+  color: #19332e;
+  background: #f4f6f4;
+}
+#bank-demo-code-dialog::backdrop { background: rgb(25 51 46 / 48%); }
+#bank-demo-code { font-size: 2rem; font-variant-numeric: tabular-nums; letter-spacing: .15em; }
+#bank-demo-code-dialog p { margin: .6rem 0; }
